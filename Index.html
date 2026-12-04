@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chat Bot</title>
+<style>
+:root{
+  --bg:#f6f7f9;--surface:#ffffff;--text:#1c1e21;--muted:#6b7280;--accent:#2563eb;--on-accent:#ffffff;--border:#e2e5ea;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){--bg:#121316;--surface:#1c1e23;--text:#e8eaed;--muted:#9aa0a9;--accent:#5b8def;--on-accent:#0b1020;--border:#2b2e35;color-scheme:dark}
+}
+:root[data-theme="dark"]{--bg:#121316;--surface:#1c1e23;--text:#e8eaed;--muted:#9aa0a9;--accent:#5b8def;--on-accent:#0b1020;--border:#2b2e35;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;height:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+header h1{margin:0;font-size:17px}
+header small{color:var(--muted);display:block;font-size:12px}
+button{font:inherit;cursor:pointer}
+#mode{display:none;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:999px;padding:6px 14px;font-size:13px}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:82%;padding:9px 13px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.you{align-self:flex-end;background:var(--accent);color:var(--on-accent);border-bottom-right-radius:4px}
+.bot{align-self:flex-start;background:var(--surface);border:1px solid var(--border);border-bottom-left-radius:4px}
+.sys{align-self:center;color:var(--muted);font-size:13px;text-align:center}
+form{display:flex;gap:8px;padding:10px 12px;background:var(--surface);border-top:1px solid var(--border)}
+#input{flex:1;min-width:0;font-size:16px;padding:11px 14px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--text)}
+#input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+#send{border:0;background:var(--accent);color:var(--on-accent);border-radius:999px;padding:0 20px;font-weight:600}
+#send:disabled{opacity:.5}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Chat Bot</h1><small id="sub">Rule-based mode</small></div>
+  <button id="mode" type="button"></button>
+</header>
+<div id="log" aria-live="polite"></div>
+<form id="form" autocomplete="off">
+  <input id="input" type="text" placeholder="Type a message…" aria-label="Message" enterkeyhint="send">
+  <button id="send" type="submit">Send</button>
+</form>
+
+<script>
+const log = document.getElementById('log');
+const form = document.getElementById('form');
+const input = document.getElementById('input');
+const sendBtn = document.getElementById('send');
+const modeBtn = document.getElementById('mode');
+const sub = document.getElementById('sub');
+
+let sample = null, useAI = false, busy = false, userName = null;
+const hist = [];
+const SYS = "You are a friendly, concise chat bot in a small chat window. Keep replies short (1-3 sentences) unless asked for more.";
+const JOKES = [
+  "Why do programmers prefer dark mode? Because light attracts bugs.",
+  "There are 10 kinds of people: those who know binary and those who don’t.",
+  "A SQL query walks into a bar, walks up to two tables and asks: can I join you?"
+];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+function add(cls, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.textContent = text;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+  return d;
+}
+
+function ruleReply(t) {
+  const x = t.toLowerCase();
+  let m = x.match(/\bmy name is (\w+)/);
+  if (m) {
+    userName = m[1][0].toUpperCase() + m[1].slice(1);
+    return 'Nice to meet you, ' + userName + '!';
+  }
+  if (/\bwhat(['’]s| is) my name\b/.test(x)) return userName ? 'Your name is ' + userName + '.' : 'You haven’t told me yet.';
+  if (/\bhelp\b/.test(x)) return 'Try: hi, how are you, my name is X, time, date, joke, or exit to clear the chat.';
+  if (/\btime\b/.test(x)) return 'It’s ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.';
+  if (/\b(date|today)\b/.test(x)) return 'Today is ' + new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) + '.';
+  if (/\bjoke\b/.test(x)) return pick(JOKES);
+  if (/\bhow are you\b/.test(x)) return pick(['I’m fine, thank you!', 'Doing great, you?']);
+  if (/\b(hello|hi|hey)\b/.test(x)) return 'Hello' + (userName ? ', ' + userName : '') + '! How are you?';
+  if (/\b(thanks|thank you)\b/.test(x)) return 'You’re welcome!';
+  if (/\b(bye|goodbye)\b/.test(x)) return 'Goodbye! Type exit to clear the chat.';
+  if (/\byour name\b/.test(x)) return 'I’m Python Chat Bot, now on the web.';
+  return 'Sorry, I don’t understand that yet. Type help for ideas.';
+}
+
+function updateMode() {
+  if (!sample) { modeBtn.style.display = 'none'; sub.textContent = 'Rule-based mode'; return; }
+  modeBtn.style.display = 'inline-block';
+  modeBtn.textContent = useAI ? 'AI mode' : 'Rules mode';
+  sub.textContent = useAI ? 'Powered by Claude' : 'Rule-based mode';
+}
+
+modeBtn.addEventListener('click', () => { useAI = !useAI; updateMode(); });
+
+function reset() {
+  log.textContent = '';
+  hist.length = 0;
+  add('sys', 'Say hi to start. Type help for ideas, or exit to clear the chat.');
+}
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const t = input.value.trim();
+  if (!t || busy) return;
+  input.value = '';
+  if (t.toLowerCase() === 'exit') { reset(); return; }
+
+  busy = true; sendBtn.disabled = true;
+  add('you', t);
+  hist.push({ role: 'user', content: t });
+  const el = add('bot', '…');
+  let answer;
+
+  if (useAI && sample) {
+    try {
+      const recent = hist.slice(-20).map(m => ({ role: m.role, content: m.content }));
+      while (recent.length && recent[0].role !== 'user') recent.shift();
+      recent[0].content = SYS + '\n\n' + recent[0].content;
+      const r = await sample(recent, {
+        cache: false,
+        onText: ({ text }) => { el.textContent = text; log.scrollTop = log.scrollHeight; }
+      });
+      answer = r.text;
+    } catch (err) {
+      if (err && err.code === 'not_granted') { useAI = false; updateMode(); }
+      answer = ruleReply(t);
+    }
+  } else {
+    answer = ruleReply(t);
+  }
+
+  el.textContent = answer;
+  hist.push({ role: 'assistant', content: answer });
+  log.scrollTop = log.scrollHeight;
+  busy = false; sendBtn.disabled = false;
+  input.focus();
+});
+
+reset();
+
+// Light up AI mode only if the viewer's runtime offers it
+try {
+  if (window.claude && window.claude.use) {
+    window.claude.use('sample').then(s => {
+      if (s) { sample = s; useAI = true; updateMode(); }
+    }).catch(() => {});
+  }
+} catch (e) {}
+</script>
+</body>
+</html>
